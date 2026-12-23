@@ -1,0 +1,47 @@
+name: Gitleaks Secret Scan
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitleaks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gitleaks:
+    name: Scan for secrets
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Gitleaks CLI (MIT-licensed, no org license required)
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          install_dir="${RUNNER_TEMP}/gitleaks"
+          mkdir -p "${install_dir}"
+          curl -fsSL -o "${install_dir}/${archive}" "${url}"
+          echo "${GITLEAKS_SHA256}  ${install_dir}/${archive}" | sha256sum -c -
+          tar -xzf "${install_dir}/${archive}" -C "${install_dir}" gitleaks
+          chmod +x "${install_dir}/gitleaks"
+          echo "${install_dir}" >> "${GITHUB_PATH}"
+          "${install_dir}/gitleaks" version
+
+      - name: Scan repository for secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          gitleaks git --no-banner --redact --verbose --config .gitleaks.toml .
